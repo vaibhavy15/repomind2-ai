@@ -7,10 +7,10 @@ production-grade multi-language parsing.
 """
 import ast
 import re
-import subprocess
+
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+
 
 IGNORED_DIRS = {".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build", ".next"}
 LANGUAGE_BY_EXT = {
@@ -37,15 +37,60 @@ class RepoStats:
     languages: dict = field(default_factory=dict)  # language -> file count
 
 
+import shutil
+import subprocess
+from pathlib import Path
+
+
 def clone_github_repo(url: str, dest: Path, github_token: str | None = None) -> Path:
-    """Shallow-clones a repo. Raises subprocess.CalledProcessError on failure
-    (private repo without a token, bad URL, etc.)."""
+    """Shallow clone a GitHub repository."""
+
     clone_url = url
     if github_token and url.startswith("https://github.com/"):
-        clone_url = url.replace("https://", f"https://x-access-token:{github_token}@")
-    subprocess.run(["git", "clone", "--depth", "1", clone_url, str(dest)], check=True, capture_output=True)
-    return dest
+        clone_url = url.replace(
+            "https://",
+            f"https://x-access-token:{github_token}@"
+        )
 
+    git_path = shutil.which("git")
+
+    if git_path is None:
+        possible_paths = [
+            r"C:\Program Files\Git\cmd\git.exe",
+            r"C:\Program Files\Git\bin\git.exe",
+            r"C:\Program Files (x86)\Git\cmd\git.exe",
+        ]
+
+        for path in possible_paths:
+            if Path(path).exists():
+                git_path = path
+                break
+
+    if git_path is None:
+        raise RuntimeError(
+            "Git executable not found. Install Git or add it to PATH."
+        )
+
+    result = subprocess.run(
+        [
+            git_path,
+            "clone",
+            "--depth",
+            "1",
+            clone_url,
+            str(dest),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Git clone failed:\n{result.stderr}"
+        )
+
+    return dest
 
 def _count_python_defs(source: str) -> tuple[int, int]:
     try:
